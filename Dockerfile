@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends apache2 apache2-dev gcc \
+    && apt-get install -y --no-install-recommends apache2 apache2-dev gcc ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir -r requirements-web.txt \
     && mod_wsgi-express module-config > /etc/apache2/mods-available/wsgi.load \
     && a2enmod wsgi
 
-COPY web_service.py video_service.wsgi apache-vhost.conf ./
+COPY web_service.py video_service.wsgi apache-vhost.conf apply_zoom.py ./
 RUN a2dissite 000-default \
     && cp /app/apache-vhost.conf /etc/apache2/sites-available/video-service.conf \
     && a2ensite video-service \
