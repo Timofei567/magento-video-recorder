@@ -13,6 +13,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
       UPLOAD_DIR: /app/uploads
+      FFMPEG_PATH: ${FFMPEG_PATH:-ffmpeg}
     depends_on:
       db:
         condition: service_healthy

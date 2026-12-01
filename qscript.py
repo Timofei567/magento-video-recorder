@@ -14,6 +14,8 @@ from playwright.sync_api import (
     Error as PlaywrightError,
 )
 
+from zoom_capture import ZoomEventRecorder
+
 
 PATH_TO_VIDEO_FOLDER = "./video"
 
@@ -375,6 +377,7 @@ def CaptureVideo_Magento(
                 headless= False
             )
 
+            recording_started_at = time.monotonic()
             context = browser.new_context(
                 viewport=VIEWPORT,
                 record_video_dir=str(output_dir),
@@ -383,6 +386,11 @@ def CaptureVideo_Magento(
             )
 
             _install_visual_effects(context)
+            zoom_recorder = ZoomEventRecorder(
+                VIEWPORT, fps=25, zoom_factor=2.0, ramp_sec=0.5,
+                started_at=recording_started_at,
+            )
+            zoom_recorder.attach(context)
 
             page = context.new_page()
 
@@ -406,7 +414,7 @@ def CaptureVideo_Magento(
             )
 
             page.wait_for_timeout(1200)
-            
+
             search_box = page.locator(
                 'textarea[name="q"]'
             ).first
@@ -478,7 +486,7 @@ def CaptureVideo_Magento(
 
             if button_box:
                 button_point = (
-                    button_box["x"] + button_box["width"] / 2 + 40,
+                    button_box["x"] + button_box["width"] / 2 ,
                     button_box["y"] + button_box["height"] / 2,
                 )
                 _smooth_move(
@@ -488,15 +496,9 @@ def CaptureVideo_Magento(
                     duration=0.55,
                 )
                 mouse_position = button_point
+
                 page.mouse.click(*button_point)
 
-            try:
-                search_box.press("Enter", timeout=15000)
-            except PlaywrightError as enter_error:
-                print(
-                    "[WARNING] Enter submission failed: "
-                    f"{enter_error}"
-                )
 
 
             if _check_duckduckgo_error(page):
@@ -530,6 +532,12 @@ def CaptureVideo_Magento(
                 result_box["y"] + result_box["height"] / 2,
             )
 
+            # Programmatically start the same zoom toggle as F5.
+            page.evaluate(
+                "(point) => window.__zoomAt(point.x, point.y)",
+                {"x": result_point[0], "y": result_point[1]},
+            )
+
 
 
             mouse_position = (0, 0)
@@ -558,6 +566,11 @@ def CaptureVideo_Magento(
 
             page.wait_for_timeout(2000)
 
+            # End the zoom interval after the destination page has loaded.
+            page.evaluate(
+                "(point) => window.__zoomAt(point.x, point.y)",
+                {"x": result_point[0], "y": result_point[1]},
+            )
 
             video = page.video
 
@@ -607,6 +620,10 @@ def CaptureVideo_Magento(
 
 
         temp_video_path.replace(final_path)
+
+        zoom_sidecar = zoom_recorder.write_sidecar(final_path)
+        if zoom_sidecar:
+            print(f"[INFO] Zoom events saved: {zoom_sidecar}")
 
         print(
             f"[SUCCESS] Video saved: {final_path}"
