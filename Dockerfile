@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir -r requirements-web.txt \
     && mod_wsgi-express module-config > /etc/apache2/mods-available/wsgi.load \
     && a2enmod wsgi
 
-COPY web_service.py video_service.wsgi apache-vhost.conf apply_zoom.py ./
+COPY web_service.py video_service.wsgi apache-vhost.conf apply_zoom.py impressum.py enrich_companies.py schema.sql ./
 RUN a2dissite 000-default \
     && cp /app/apache-vhost.conf /etc/apache2/sites-available/video-service.conf \
     && a2ensite video-service \

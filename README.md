@@ -193,3 +193,39 @@ The tests cover zoom event capture, zoom-pair/filter construction, no-event copy
 The C#/.NET 8 implementation is retained in `csharp/`. It includes the ASP.NET Core web service, SQLite metadata storage, video upload, and Chromium preview.
 
 See [C# implementation instructions](csharp/README.md) for setup and usage.
+
+
+## Internship Task 3 — Company data and Impressum enrichment
+
+Task 3 adds a PostgreSQL `companies` table, a browser-based CSV import page, JSON read endpoints, and a standalone DeepSeek enrichment worker.
+
+### Configure DeepSeek
+
+Set `DEEPSEEK_API_KEY` in the local `.env` file. The key is passed to the web container as an environment variable and is never stored in source code. The default model is `deepseek-chat`; override it with `DEEPSEEK_MODEL` if required.
+
+### Import companies
+
+Open `http://localhost:8000/upload_companies` and upload a UTF-8 semicolon-delimited CSV with the header `URL;Company Name;Language;Country;Postcode;City;Street;HouseNo;Web`. A sample is provided in `companies.sample.csv`.
+
+The importer inserts new companies and updates only CSV-sourced columns on re-import. It does not clear enrichment results or statuses.
+
+### Read company data
+
+- `GET /companies` — all company records; optional `?status=0` through `?status=5` filter.
+- `GET /companies/<company_name>` — one company including extracted fields and `raw_json`.
+
+### Run enrichment
+
+Run inside the web container (or in a Python environment with the project requirements installed):
+
+```bash
+docker compose exec web python enrich_companies.py
+# Optional filters:
+docker compose exec web python enrich_companies.py --company "nutrimmun GmbH"
+docker compose exec web python enrich_companies.py --limit 10
+docker compose exec web python enrich_companies.py --status 3
+```
+
+The worker discovers Impressum/Imprint links, extracts visible text, removes page chrome, and applies a head-and-tail legal-anchor reduction before calling DeepSeek. It logs approximate token counts before and after reduction. Status codes follow the internship specification: 0 OK, 1 no Impressum link, 2 parsing failed, 3 incomplete address, 4 transport/API error, 5 no website.
+
+Run the Task 3 tests with `python -m pytest -v`.
