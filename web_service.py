@@ -1,5 +1,7 @@
 """Flask video service backed by PostgreSQL, including automatic zoom processing."""
 
+import csv
+import io
 import json
 import mimetypes
 import os
@@ -9,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg2
-from flask import Flask, jsonify, request, send_from_directory, url_for
+from flask import Flask, jsonify, request, send_from_directory, url_for, render_template_string
 from psycopg2.extras import RealDictCursor
 from werkzeug.utils import secure_filename
 
@@ -65,6 +67,22 @@ def initialize_database(max_attempts=60, retry_delay=2):
                     cursor.execute("""
                         ALTER TABLE videos
                         ADD COLUMN IF NOT EXISTS processed_video_url TEXT;
+                    """)
+                    cursor.execute("""
+                        CREATE TABLE IF NOT EXISTS companies (
+                            id SERIAL PRIMARY KEY, company_name TEXT NOT NULL UNIQUE,
+                            language TEXT, country TEXT, postcode TEXT, city TEXT,
+                            street TEXT, house_no TEXT, web TEXT, status INTEGER,
+                            impressum_url TEXT, legal_name TEXT, postal_address TEXT,
+                            handelsregister TEXT, vat_number TEXT, phone TEXT, email TEXT,
+                            responsible_person TEXT, raw_json JSONB,
+                            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                        );
+                    """)
+                    cursor.execute("""
+                        ALTER TABLE companies
+                        ADD COLUMN IF NOT EXISTS url TEXT;
                     """)
             print("[INFO] PostgreSQL is ready; schema initialized.")
             return
@@ -264,6 +282,106 @@ def create_app():
             record["created_at"] = record["created_at"].isoformat()
             record["updated_at"] = record["updated_at"].isoformat()
         return jsonify(records)
+
+    @app.get("/upload_companies")
+    def upload_companies_form():
+        return render_template_string("""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Import companies</title></head>
+<body><h1>Import companies CSV</h1>
+<form method="post" action="{{ url_for('upload_companies') }}" enctype="multipart/form-data">
+<label>CSV file <input type="file" name="file" accept=".csv,text/csv" required></label>
+<button type="submit">Upload CSV</button></form>
+<p><a href="{{ url_for('list_companies') }}">View imported companies</a></p></body></html>""")
+
+    @app.post("/upload_companies")
+    def upload_companies():
+        upload = request.files.get("file")
+        if upload is None or not upload.filename:
+            return jsonify(error="A CSV file field named 'file' is required."), 400
+        try:
+            content = upload.stream.read().decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return jsonify(error="CSV must use UTF-8 encoding."), 400
+        reader = csv.DictReader(io.StringIO(content, newline=""), delimiter=";", quotechar='"')
+        required = {"Company Name", "Web"}
+        if not reader.fieldnames or not required.issubset(set(reader.fieldnames)):
+            return jsonify(error="CSV header must include Company Name and Web."), 400
+        mapping = {
+            "url": "URL", "language": "Language", "country": "Country",
+            "postcode": "Postcode", "city": "City", "street": "Street",
+            "house_no": "HouseNo", "web": "Web",
+        }
+        imported = updated = total_rows = 0
+        try:
+            with database_connection() as connection:
+                with connection.cursor() as cursor:
+                    for row in reader:
+                        total_rows += 1
+                        company_name = (row.get("Company Name") or "").strip()
+                        if not company_name:
+                            raise ValueError(f"CSV row {total_rows + 1}: Company Name is required.")
+                        cursor.execute("SELECT 1 FROM companies WHERE company_name = %s", (company_name,))
+                        existed = cursor.fetchone() is not None
+                        values = {column: (row.get(csv_name) or "").strip() or None for column, csv_name in mapping.items()}
+                        cursor.execute("""INSERT INTO companies
+                            (company_name, url, language, country, postcode, city, street, house_no, web)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            ON CONFLICT (company_name) DO UPDATE SET
+                                url = EXCLUDED.url, language = EXCLUDED.language,
+                                country = EXCLUDED.country, postcode = EXCLUDED.postcode,
+                                city = EXCLUDED.city, street = EXCLUDED.street,
+                                house_no = EXCLUDED.house_no, web = EXCLUDED.web,
+                                updated_at = NOW()""",
+                            (company_name, values["url"], values["language"], values["country"],
+                             values["postcode"], values["city"], values["street"],
+                             values["house_no"], values["web"]))
+                        if existed:
+                            updated += 1
+                        else:
+                            imported += 1
+        except (ValueError, psycopg2.Error) as exc:
+            app.logger.exception("Company CSV import failed")
+            return jsonify(error=str(exc)), 400 if isinstance(exc, ValueError) else 500
+        return jsonify(imported=imported, updated=updated, total_rows=total_rows), 200
+
+    @app.get("/companies")
+    def list_companies():
+        status_filter = request.args.get("status")
+        if status_filter is not None:
+            try:
+                status_filter = int(status_filter)
+                if status_filter not in range(6):
+                    raise ValueError
+            except ValueError:
+                return jsonify(error="status must be an integer from 0 to 5."), 400
+        with database_connection() as connection:
+            with connection.cursor(cursor_factory=RealDictCursor) as cursor:
+                query = "SELECT * FROM companies"
+                params = ()
+                if status_filter is not None:
+                    query += " WHERE status = %s"
+                    params = (status_filter,)
+                query += " ORDER BY id"
+                cursor.execute(query, params)
+                records = cursor.fetchall()
+        for record in records:
+            for field in ("created_at", "updated_at"):
+                if record.get(field):
+                    record[field] = record[field].isoformat()
+        return jsonify(records)
+
+    @app.get("/companies/<string:company_name>")
+    def get_company(company_name):
+        with database_connection() as connection:
+            with connection.cursor(cursor_factory=RealDictCursor) as cursor:
+                cursor.execute("SELECT * FROM companies WHERE company_name = %s LIMIT 1", (company_name,))
+                record = cursor.fetchone()
+        if record is None:
+            return jsonify(error="Company not found."), 404
+        for field in ("created_at", "updated_at"):
+            if record.get(field):
+                record[field] = record[field].isoformat()
+        return jsonify(record)
 
     return app
 

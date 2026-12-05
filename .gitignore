@@ -18,3 +18,13 @@ csharp/video/*
 uploads/
 videos.db*
 .env
+
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# Local Task 3 setup files and backups
+apply_task3_patch.py
+README_TASK3_NOTES.md
+*.backup*
