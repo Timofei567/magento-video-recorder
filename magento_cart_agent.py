@@ -186,14 +186,15 @@ async def read_cart_from_shared_browser(cdp_url: str, current_url: str) -> dict[
                     return {found: true, parse_error: String(e), in_cart: false};
                   }
                   const cart = (data && data.cart) || {};
-                  const items = Array.isArray(cart.items) ? cart.items : [];
+                  const itemsCount = Array.isArray(cart.items)
+                    ? cart.items.length : Number(cart.items_count || 0);
                   const summary = Number(cart.summary_count || 0);
                   return {
                     found: true,
                     summary_count: summary,
-                    items_count: items.length,
+                    items_count: itemsCount,
                     subtotalAmount: cart.subtotalAmount ?? null,
-                    in_cart: summary > 0 || items.length > 0
+                    in_cart: summary > 0 || itemsCount > 0
                   };
                 }""")
                 if cart.get("found"):
@@ -507,6 +508,8 @@ async def async_main(args: argparse.Namespace) -> int:
         launch_options: dict[str, Any] = {
             "headless": args.headless,
             "args": launch_args,
+            # Playwright normally selects a private pipe; CDP needs the TCP port instead.
+            "ignore_default_args": ["--remote-debugging-pipe"],
             "viewport": {"width": 1440, "height": 1000},
         }
         if args.channel:
