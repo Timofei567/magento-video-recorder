@@ -545,7 +545,7 @@ async def async_main(args: argparse.Namespace) -> int:
             )
             results.append(item)
             LOG.info("Result: %s (%s)", item["status"], item["platform"])
-            if args.stop_on_success and item["status"] == "success":
+            if args.stop_on_success and item.get("platform") == "Magento" and (item.get("cart") or {}).get("in_cart"):
                 break
     finally:
         if browser is not None:
