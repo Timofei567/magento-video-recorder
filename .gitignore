@@ -28,3 +28,7 @@ videos.db*
 apply_task3_patch.py
 README_TASK3_NOTES.md
 *.backup*
+
+# Internship Task 4 runtime output
+checkout_screenshots/
+magento_cart_results.json
