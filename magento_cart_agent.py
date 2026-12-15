@@ -148,8 +148,9 @@ async def detect_cloudflare(page: Page, response_markers: list[dict[str, Any]]) 
             info["markers"].append("Cloudflare challenge/interstitial text")
         if page_info["challenge_element"]:
             info["markers"].append("Cloudflare challenge element")
-        if page_info["cf_cookie"]:
-            info["markers"].append("Cloudflare cookie")
+        cookies = await page.context.cookies()
+        if any(cookie.get("name") in {"__cf_bm", "cf_clearance"} for cookie in cookies):
+            info["markers"].append("Cloudflare cookie (__cf_bm/cf_clearance)")
     except Exception as exc:
         LOG.debug("Could not inspect page for Cloudflare: %s", exc)
     if response_markers:
@@ -477,6 +478,8 @@ async def run_one(
 
 
 async def async_main(args: argparse.Namespace) -> int:
+    if args.channel and args.executable_path:
+        raise ValueError("Use either --channel or --executable-path, not both.")
     urls = read_urls(Path(args.urls))
     if not urls:
         raise ValueError(f"No URLs found in {args.urls}")
@@ -511,7 +514,19 @@ async def async_main(args: argparse.Namespace) -> int:
         if args.executable_path:
             launch_options["executable_path"] = args.executable_path
         if args.proxy:
-            launch_options["proxy"] = {"server": args.proxy}
+            proxy = urlparse(args.proxy)
+            if not proxy.scheme or not proxy.hostname:
+                raise ValueError("--proxy must use scheme://[user:pass@]host[:port]")
+            proxy_options = {
+                "server": f"{proxy.scheme}://{proxy.hostname}" + (f":{proxy.port}" if proxy.port else "")
+            }
+            if proxy.username:
+                from urllib.parse import unquote
+                proxy_options["username"] = unquote(proxy.username)
+            if proxy.password:
+                from urllib.parse import unquote
+                proxy_options["password"] = unquote(proxy.password)
+            launch_options["proxy"] = proxy_options
         if args.user_agent:
             launch_options["user_agent"] = args.user_agent
         context = await playwright.chromium.launch_persistent_context(
