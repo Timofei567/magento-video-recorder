@@ -148,7 +148,7 @@ async def detect_cloudflare(page: Page, response_markers: list[dict[str, Any]]) 
             info["markers"].append("Cloudflare challenge/interstitial text")
         if page_info["challenge_element"]:
             info["markers"].append("Cloudflare challenge element")
-        cookies = await page.context.cookies()
+        cookies = await page.context.cookies(page.url)
         if any(cookie.get("name") in {"__cf_bm", "cf_clearance"} for cookie in cookies):
             info["markers"].append("Cloudflare cookie (__cf_bm/cf_clearance)")
     except Exception as exc:
@@ -303,9 +303,6 @@ async def save_checkout_screenshot(
         if not candidates:
             return None
         page = candidates[-1]
-        await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-        await page.wait_for_timeout(300)
-        await page.evaluate("window.scrollTo(0, 0)")
         screenshot_dir.mkdir(parents=True, exist_ok=True)
         domain = (current_host or "shop").replace(":", "_")
         path = screenshot_dir / f"{index:02d}_{domain}.png"
