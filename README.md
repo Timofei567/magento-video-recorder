@@ -229,3 +229,52 @@ docker compose exec web python enrich_companies.py --status 3
 The worker discovers Impressum/Imprint links, extracts visible text, removes page chrome, and applies a head-and-tail legal-anchor reduction before calling DeepSeek. It logs approximate token counts before and after reduction. Status codes follow the internship specification: 0 OK, 1 no Impressum link, 2 parsing failed, 3 incomplete address, 4 transport/API error, 5 no website.
 
 Run the Task 3 tests with `python -m pytest -v`.
+
+
+## Internship Task 4 — AI browser agent
+
+`magento_cart_agent.py` launches a persistent Playwright Chromium profile, exposes it over CDP, and attaches Browser-Use 1.0.6 to that same browser. The agent inspects each shop, dismisses consent overlays, attempts to add a product, verifies Magento cart state independently through `mage-cache-storage`, and captures the checkout shipping form when it reaches it.
+
+Cloudflare challenges and CAPTCHA pages are recorded as blocked. The agent does not try to bypass anti-bot protection. Non-Magento platforms are identified and reported as platform mismatches; the Magento cart key is not expected on those platforms.
+
+### Setup
+
+Use Python 3.11+ and install the pinned dependencies:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+# Windows: .venv\\Scripts\\activate
+pip install -r requirements.txt
+python -m playwright install chromium
+```
+
+Set `DEEPSEEK_API_KEY` in the local `.env` file. Keep `.env` private; only the blank `.env.example` template belongs in Git. The default agent model is `deepseek:deepseek-flash` (overridable with `MAGENTO_MODEL` or `--model`).
+
+### Run
+
+The sample `urls.txt` contains the six test shops from the task. It accepts one URL per line, ignores blank lines and `#` comments, and adds `https://` to bare domains.
+
+```bash
+python magento_cart_agent.py --urls urls.txt
+```
+
+If Playwright's Chromium is unavailable, use an installed browser:
+
+```bash
+python magento_cart_agent.py --urls urls.txt --channel chrome
+# or:
+python magento_cart_agent.py --urls urls.txt --channel msedge
+```
+
+Useful options include `--headless`, `--proxy`, `--user-agent`, `--cookies`, `--stealth-js`, `--profile-dir`, `--max-steps`, `--timeout`, `--stop-on-success`, `--screenshot-dir` and `--output`. Proxy URLs may include credentials; prefer environment variables for API keys rather than command-line arguments.
+
+The script writes per-URL status, detected platform, Cloudflare markers, agent result, independently read cart data, and screenshot path to `magento_cart_results.json`. Checkout screenshots are written under `checkout_screenshots/`. These runtime artifacts are ignored by Git.
+
+### Task 4 tests
+
+Run the repository tests with:
+
+```bash
+python -m pytest -v
+```
