@@ -492,7 +492,9 @@ async def async_main(args: argparse.Namespace) -> int:
     cdp_url = f"http://127.0.0.1:{port}"
     response_markers: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
+    print("DEBUG: starting Playwright", flush=True)
     playwright = await async_playwright().start()
+    print("DEBUG: Playwright started", flush=True)
     context: BrowserContext | None = None
     browser: Browser | None = None
     try:
@@ -505,8 +507,6 @@ async def async_main(args: argparse.Namespace) -> int:
         launch_options: dict[str, Any] = {
             "headless": args.headless,
             "args": launch_args,
-            # Playwright normally selects a private pipe; CDP needs the TCP port instead.
-            "ignore_default_args": ["--remote-debugging-pipe"],
             "viewport": {"width": 1440, "height": 1000},
         }
         if args.channel:
@@ -529,14 +529,18 @@ async def async_main(args: argparse.Namespace) -> int:
             launch_options["proxy"] = proxy_options
         if args.user_agent:
             launch_options["user_agent"] = args.user_agent
+        print("DEBUG: launching Chromium", flush=True)
         context = await playwright.chromium.launch_persistent_context(
             str(profile_dir), **launch_options
         )
+        print("DEBUG: Chromium launched", flush=True)
         if args.stealth_js:
             await context.add_init_script(build_stealth_script())
         await load_cookies(context, args.cookies)
         await wait_for_cdp(port)
+        print("DEBUG: CDP ready", flush=True)
         browser = Browser(cdp_url=cdp_url, keep_alive=True)
+        print("DEBUG: Browser-Use initialized", flush=True)
 
         for index, url in enumerate(urls, start=1):
             LOG.info("[%d/%d] %s", index, len(urls), url)
