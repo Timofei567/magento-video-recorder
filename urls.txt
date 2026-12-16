@@ -1,0 +1,7 @@
+# Test shops supplied in Internship Task 4
+rupp-onlineshop.de
+samenfest.de
+schmuckshopping.de
+senso-care.de
+schoen-und-wieder.de
+semilac.de
