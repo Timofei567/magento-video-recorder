@@ -1,7 +1,7 @@
 """Safe database helpers for Internship Task 5.
 
 This module leaves Task 3 enrichment and Task 4 browser automation unchanged.
-It selects companies without a processed video and fills only blank address
+It selects companies without an uploaded video and fills only blank address
 columns from the structured postal_address stored in Task 3 raw_json.
 """
 from __future__ import annotations
@@ -84,7 +84,7 @@ def fill_missing_address_from_raw_json(company_id: int) -> dict[str, str | None]
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Inspect companies without a processed Task 5 video"
+        description="Inspect companies without an uploaded Task 5 video"
     )
     parser.add_argument("--company", help="select one company by exact name")
     parser.add_argument("--limit", type=int, default=1)
