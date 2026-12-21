@@ -255,6 +255,19 @@ async def run_one_company(company: dict, args) -> dict:
             filled = await _fill_checkout_address(checkout_page, company)
             recorded_path = await recorder.stop(video_path)
 
+        if not qaddress_responses:
+            raise RuntimeError(
+                "No QAddress service response was observed while typing the address. "
+                "The QWFV extension may be inactive or not authorized; video kept locally and not uploaded."
+            )
+        failed_qaddress = [item for item in qaddress_responses
+                           if item["status"] < 200 or item["status"] >= 300]
+        if failed_qaddress:
+            raise RuntimeError(
+                "QAddress service returned a non-success status; video kept locally and not uploaded: "
+                + json.dumps(failed_qaddress, ensure_ascii=False)
+            )
+
         expected = {
             "postcode": str(company.get("postcode") or "").strip(),
             "city": str(company.get("city") or "").strip(),
