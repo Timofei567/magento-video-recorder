@@ -197,16 +197,6 @@ async def run_one_company(company: dict, args) -> dict:
         await task4.wait_for_cdp(port)
         browser = task4.Browser(cdp_url=cdp_url, keep_alive=True)
         page = await context.new_page()
-        qaddress_responses = []
-
-        def observe_response(response):
-            if "qaddress.com" in response.url.lower():
-                qaddress_responses.append({
-                    "status": response.status,
-                    "url": response.url.split("?", 1)[0],
-                })
-
-        page.on("response", observe_response)
         await page.goto(url, wait_until="domcontentloaded", timeout=args.timeout * 1000)
         await page.wait_for_timeout(1200)
         page_info = await task4.inspect_page(page)
@@ -242,8 +232,17 @@ async def run_one_company(company: dict, args) -> dict:
                 "Magento shipping address form did not become visible; no recording was started."
             )
 
-        # The QWFV extension must be loaded before this point. Its service responses
-        # are observed without logging request headers or authentication tokens.
+        # Observe QWFV requests during address entry without logging headers or tokens.
+        qaddress_responses = []
+
+        def observe_response(response):
+            if "qaddress.com" in response.url.lower():
+                qaddress_responses.append({
+                    "status": response.status,
+                    "url": response.url.split("?", 1)[0],
+                })
+
+        checkout_page.on("response", observe_response)
         await checkout_page.evaluate(CURSOR_OVERLAY_SCRIPT)
         recording_root = Path(args.recording_dir).expanduser().resolve()
         recording_root.mkdir(parents=True, exist_ok=True)
