@@ -121,7 +121,7 @@ async def _fill_checkout_address(page, company: dict) -> dict[str, str]:
     city_loc = await _visible_locator(page, ['input[name="city"]', 'input[name*="city"]'])
     if city_loc is None:
         raise RuntimeError("Checkout city field was not found.")
-    if await _current_value(city_loc).casefold() != city.casefold():
+    if (await _current_value(city_loc)).casefold() != city.casefold():
         city_loc = await _type_slowly(
             page, ['input[name="city"]', 'input[name*="city"]'], city
         )
