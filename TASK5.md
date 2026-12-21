@@ -4,15 +4,15 @@ Task 5 is implemented as an isolated workflow. It does not modify Task 3 or Task
 
 ## What the branch contains
 
-- `task5_data.py`: selects companies with no non-empty `videos.processed_video_url` and fills only blank address columns from Task 3's `raw_json.postal_address`.
+- `task5_data.py`: selects companies with no non-empty `videos.video_url` and fills only blank address columns from Task 3's `raw_json.postal_address`.
 - `task5_capture.py`: detects a visible shipping address form, captures Chromium CDP screencast frames, encodes WebM with FFmpeg, and uploads through the existing `POST /upload` endpoint.
-- `task5_runner.py`: one-company runner. It reuses the Task 4 Magento cart/checkout agent, launches headed Chromium with the unpacked QWFV extension, types address values slowly, and never submits the order.
+- `task5_discover_magento.py`: read-only homepage scan that identifies Magento shops among eligible companies; it does not add products, open checkout, enter addresses, or write to the database.\n- `task5_runner.py`: one-company runner. It reuses the Task 4 Magento cart/checkout agent, launches headed Chromium with the unpacked QWFV extension, types address values slowly, and never submits the order.
 - Tests: `tests/test_task5_data.py` and `tests/test_task5_capture.py`.
 
 ## Safety limits
 
 - The runner refuses batch sizes other than one company.
-- It selects only companies without a processed video.
+- It selects only companies without a non-empty uploaded `videos.video_url`.
 - It does not overwrite existing address values.
 - It stops if the address is incomplete, a non-Magento platform is detected, a Cloudflare/CAPTCHA challenge appears, or the shipping form cannot be identified.
 - Recording begins only after the address form is visible.
@@ -34,7 +34,7 @@ Add this optional setting to `.env` if the upload service uses another address:
 TASK5_UPLOAD_URL=http://127.0.0.1:8000/upload
 ```
 
-## First test — exactly one company
+## Find a suitable Magento company\n\nThe first database candidate may use another platform. Before running checkout, scan eligible homepages without changing the database:\n\n```bash\npython task5_discover_magento.py --limit 50\n```\n\nUse the exact company name marked `eligible_magento` with the runner below. This scan only visits homepages; it does not add products or proceed to checkout.\n\n## First test — exactly one company
 
 Run from the repository root. Replace the extension path with the actual directory where QWFV was extracted:
 
