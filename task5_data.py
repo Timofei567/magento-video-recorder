@@ -19,14 +19,14 @@ def select_companies_without_ready_video(
     company_name: str | None = None,
     limit: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Select companies with no non-empty processed_video_url."""
+    """Select companies with no non-empty source video_url."""
     if limit is not None and limit < 1:
         raise ValueError("limit must be a positive integer")
 
     clauses = ["""NOT EXISTS (
         SELECT 1 FROM videos v
         WHERE v.company_name = c.company_name
-          AND NULLIF(BTRIM(v.processed_video_url), '') IS NOT NULL
+          AND NULLIF(BTRIM(v.video_url), '') IS NOT NULL
     )"""]
     params: list[Any] = []
     if company_name:
