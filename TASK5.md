@@ -1,13 +1,59 @@
-# Internship Task 5 — database foundation
+# Internship Task 5 — database, checkout recording and upload
 
-This initial patch adds a separate Task 5 database module and unit tests.
+Task 5 is implemented as an isolated workflow. It does not modify Task 3 or Task 4.
 
-- Selects companies without a non-empty `videos.processed_video_url`.
-- Defaults to one eligible company and supports an exact company-name filter.
-- Fills only blank `postcode`, `city`, `street`, and `house_no` columns from
-  `raw_json.postal_address`, preserving every existing nonblank value.
-- Does not change Task 3, Task 4, the database schema, or existing video records.
+## What the branch contains
 
-The browser/QWFV/video-capture workflow is not part of this initial database
-commit. It will be added after the QWFV service response and extension behavior
-are verified. Do not run a batch job until the one-company test is complete.
+- `task5_data.py`: selects companies with no non-empty `videos.processed_video_url` and fills only blank address columns from Task 3's `raw_json.postal_address`.
+- `task5_capture.py`: detects a visible shipping address form, captures Chromium CDP screencast frames, encodes WebM with FFmpeg, and uploads through the existing `POST /upload` endpoint.
+- `task5_runner.py`: one-company runner. It reuses the Task 4 Magento cart/checkout agent, launches headed Chromium with the unpacked QWFV extension, types address values slowly, and never submits the order.
+- Tests: `tests/test_task5_data.py` and `tests/test_task5_capture.py`.
+
+## Safety limits
+
+- The runner refuses batch sizes other than one company.
+- It selects only companies without a processed video.
+- It does not overwrite existing address values.
+- It stops if the address is incomplete, a non-Magento platform is detected, a Cloudflare/CAPTCHA challenge appears, or the shipping form cannot be identified.
+- Recording begins only after the address form is visible.
+- The order is never submitted.
+- QWFV requests may send the entered address data to the extension's configured QAddress service. Verify that the service and test account are authorized before running.
+
+## Prerequisites
+
+- Python 3.11+ and project requirements installed.
+- Docker services running and the existing local web service reachable at `http://127.0.0.1:8000`.
+- FFmpeg available on PATH.
+- `DEEPSEEK_API_KEY` configured in the private `.env` file.
+- QWFV extension unpacked locally, with its `manifest.json` in the extension directory.
+- Database environment variables configured in `.env`.
+
+Add this optional setting to `.env` if the upload service uses another address:
+
+```dotenv
+TASK5_UPLOAD_URL=http://127.0.0.1:8000/upload
+```
+
+## First test — exactly one company
+
+Run from the repository root. Replace the extension path with the actual directory where QWFV was extracted:
+
+```bash
+python task5_runner.py --extension-dir "./extensions/qwfv-integration-chrome-extension-1.0.0" --limit 1
+```
+
+To select one specific company:
+
+```bash
+python task5_runner.py --company "Exact Company Name" --extension-dir "./extensions/qwfv-integration-chrome-extension-1.0.0"
+```
+
+The runner uses a persistent Chrome profile at `task5_chrome_profile/`. Close other Chrome processes using that profile before running. The recording is saved under `task5_recordings/`; a successful upload must return a non-empty `processed_video_url`.
+
+Do not run repeated tests until the QWFV service response and the resulting address fields have been checked. The extension's QAddress authorization/configuration is external to this repository and is not assumed or hard-coded here.
+
+## Tests
+
+```bash
+python -m pytest -v tests/test_task5_data.py tests/test_task5_capture.py
+```
