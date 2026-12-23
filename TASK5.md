@@ -6,7 +6,7 @@ Task 5 is implemented as an isolated workflow. It does not modify Task 3 or Task
 
 - `task5_data.py`: selects companies with no non-empty `videos.video_url` and fills only blank address columns from Task 3's `raw_json.postal_address`.
 - `task5_capture.py`: detects a visible shipping address form, captures Chromium CDP screencast frames, encodes WebM with FFmpeg, and uploads through the existing `POST /upload` endpoint.
-- `task5_discover_magento.py`: read-only homepage scan that identifies Magento shops among eligible companies; it does not add products, open checkout, enter addresses, or write to the database.\n- `task5_runner.py`: one-company runner. It reuses the Task 4 Magento cart/checkout agent, launches headed Chromium with the unpacked QWFV extension, types address values slowly, and never submits the order.
+- `task5_discover_magento.py`: read-only homepage scan that identifies Magento shops among eligible companies; it does not add products, open checkout, enter addresses, or write to the database.\n- `capture_address_video.py`: the main one-company runner and required Task 5 entry point. It reuses the Task 4 Magento cart/checkout agent, launches headed Chromium with the unpacked QWFV extension, types address values slowly, and never submits the order.
 - Tests: `tests/test_task5_data.py` and `tests/test_task5_capture.py`.
 
 ## Safety limits
@@ -39,13 +39,13 @@ TASK5_UPLOAD_URL=http://127.0.0.1:8000/upload
 Run from the repository root. Replace the extension path with the actual directory where QWFV was extracted:
 
 ```bash
-python task5_runner.py --extension-dir "./extensions/qwfv-integration-chrome-extension-1.0.0" --limit 1
+python capture_address_video.py --extension-dir "./extensions/qwfv-integration-chrome-extension-1.0.0" --limit 1
 ```
 
 To select one specific company:
 
 ```bash
-python task5_runner.py --company "Exact Company Name" --extension-dir "./extensions/qwfv-integration-chrome-extension-1.0.0"
+python capture_address_video.py --company "Exact Company Name" --extension-dir "./extensions/qwfv-integration-chrome-extension-1.0.0"
 ```
 
 The runner uses a persistent Chrome profile at `task5_chrome_profile/`. Close other Chrome processes using that profile before running. The recording is saved under `task5_recordings/`; a successful upload must return a non-empty `video_url`.
