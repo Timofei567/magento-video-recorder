@@ -48,7 +48,7 @@ To select one specific company:
 python task5_runner.py --company "Exact Company Name" --extension-dir "./extensions/qwfv-integration-chrome-extension-1.0.0"
 ```
 
-The runner uses a persistent Chrome profile at `task5_chrome_profile/`. Close other Chrome processes using that profile before running. The recording is saved under `task5_recordings/`; a successful upload must return a non-empty `processed_video_url`.
+The runner uses a persistent Chrome profile at `task5_chrome_profile/`. Close other Chrome processes using that profile before running. The recording is saved under `task5_recordings/`; a successful upload must return a non-empty `video_url`.
 
 Do not run repeated tests until the QWFV service response and the resulting address fields have been checked. The extension's QAddress authorization/configuration is external to this repository and is not assumed or hard-coded here.
 
