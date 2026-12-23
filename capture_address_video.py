@@ -512,6 +512,7 @@ async def run_one_company(company: dict, args) -> dict:
 
         # Observe QWFV requests during address entry without logging headers or tokens.
         qaddress_responses = []
+        result["qaddress_responses"] = qaddress_responses
 
         def observe_response(response):
             if "qaddress.com" in response.url.lower():
@@ -525,14 +526,23 @@ async def run_one_company(company: dict, args) -> dict:
         recording_root = Path(args.recording_dir).expanduser().resolve()
         recording_root.mkdir(parents=True, exist_ok=True)
         video_path = recording_root / f"{_safe_name(company['company_name'])}.webm"
+        result["video_path"] = str(video_path)
         with __import__("tempfile").TemporaryDirectory(prefix="task5-frames-") as frame_dir:
             recorder = CDPScreencastRecorder(
                 checkout_page, Path(frame_dir), fps=args.fps
             )
             await recorder.start()
             filled = await _fill_checkout_address(checkout_page, company)
+            result["filled_address"] = filled
             recorded_path = await recorder.stop(video_path)
 
+        result["autocomplete"] = {
+            "service": "QWFV/QAddress",
+            "requests": len(qaddress_responses),
+            "all_successful": bool(qaddress_responses) and all(
+                200 <= item["status"] < 300 for item in qaddress_responses
+            ),
+        }
         if not qaddress_responses:
             raise RuntimeError(
                 "No QAddress service response was observed while typing the address. "
@@ -572,14 +582,16 @@ async def run_one_company(company: dict, args) -> dict:
             "status": "success",
             "filled_address": filled,
             "qaddress_responses": qaddress_responses,
-            "autocomplete": {
-                "service": "QWFV/QAddress",
-                "requests": len(qaddress_responses),
-                "all_successful": bool(qaddress_responses) and all(200 <= item["status"] < 300 for item in qaddress_responses),
-            },
             "address_match": True,
             "upload": payload,
             "video_path": str(recorded_path),
+            "order_submitted": False,
+        })
+        return result
+    except Exception as exc:
+        result.update({
+            "status": "error",
+            "error": f"{type(exc).__name__}: {exc}",
             "order_submitted": False,
         })
         return result
