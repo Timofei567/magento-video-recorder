@@ -1,0 +1,26 @@
+[
+  {
+    "company_name": "Example GmbH",
+    "url": "https://shop.example",
+    "status": "success",
+    "timestamp": "2026-01-01T12:00:00+00:00",
+    "filled_address": {
+      "postcode": "10115",
+      "city": "Berlin",
+      "street": "Example Straße",
+      "house_no": "10"
+    },
+    "address_match": true,
+    "autocomplete": {
+      "service": "QWFV/QAddress",
+      "requests": 3,
+      "all_successful": true
+    },
+    "video_path": "task5_recordings/Example_GmbH.webm",
+    "upload": {
+      "video_url": "http://127.0.0.1:8000/media/Example_GmbH.webm",
+      "processed_video_url": "http://127.0.0.1:8000/media/Example_GmbH_zoomed.webm"
+    },
+    "order_submitted": false
+  }
+]
