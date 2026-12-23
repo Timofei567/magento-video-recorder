@@ -619,6 +619,8 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     load_dotenv(args.env_file)
 
+    if not args.extension_dir:
+        parser.error("Set QWFV_EXTENSION_DIR in .env or pass --extension-dir.")
     if args.limit < 1:
         parser.error("--limit must be a positive integer.")
     companies = select_companies_without_ready_video(args.company, limit=args.limit)
