@@ -28,7 +28,7 @@ def test_address_form_detection_fails_closed_on_page_error():
     assert asyncio.run(address_form_visible(BrokenPage())) is False
 
 
-def test_upload_requires_processed_video_url(tmp_path, monkeypatch):
+def test_upload_requires_video_url(tmp_path, monkeypatch):
     video = tmp_path / "capture.webm"
     video.write_bytes(b"webm-data")
 
@@ -53,7 +53,7 @@ def test_upload_requires_processed_video_url(tmp_path, monkeypatch):
     result = upload_video(
         "http://localhost:8000/upload", "Example GmbH", video
     )
-    assert result["processed_video_url"].endswith("processed.webm")
+    assert result["video_url"].endswith("source.webm")
 
 
 def test_upload_rejects_empty_video(tmp_path):
@@ -63,7 +63,7 @@ def test_upload_rejects_empty_video(tmp_path):
         upload_video("http://localhost:8000/upload", "Example GmbH", video)
 
 
-def test_upload_rejects_missing_processed_url(tmp_path, monkeypatch):
+def test_upload_rejects_missing_video_url(tmp_path, monkeypatch):
     video = tmp_path / "capture.webm"
     video.write_bytes(b"webm-data")
 
@@ -75,5 +75,5 @@ def test_upload_rejects_missing_processed_url(tmp_path, monkeypatch):
             return {"company_name": "Example GmbH"}
 
     monkeypatch.setattr("task5_capture.requests.post", lambda *a, **k: Response())
-    with pytest.raises(RuntimeError, match="processed_video_url"):
+    with pytest.raises(RuntimeError, match="video_url"):
         upload_video("http://localhost:8000/upload", "Example GmbH", video)
