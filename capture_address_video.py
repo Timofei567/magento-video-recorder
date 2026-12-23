@@ -594,10 +594,6 @@ async def run_one_company(company: dict, args) -> dict:
         await playwright.stop()
 
 
-def task5_upload(upload_url: str, company_name: str, video_path: Path):
-    return upload_video(upload_url, company_name, video_path)
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Capture a Magento checkout address video for one company; never submit an order."
