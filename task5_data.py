@@ -8,11 +8,29 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import unicodedata
 from typing import Any
 
 from psycopg2.extras import RealDictCursor
 
 from enrich_companies import db_connection, load_dotenv
+
+
+def normalize_address_value(value: str) -> str:
+    """Normalize accents and common German street abbreviations for comparison."""
+    value = unicodedata.normalize("NFKD", str(value or "").casefold())
+    value = "".join(char for char in value if not unicodedata.combining(char))
+    value = value.replace("ß", "ss")
+    value = re.sub(r"[^a-z0-9]+", "", value)
+    if value.endswith("str"):
+        value = value[:-3] + "strasse"
+    return value
+
+
+def address_values_match(expected: str, actual: str) -> bool:
+    """Require an exact normalized address match; never accept a substring."""
+    return normalize_address_value(expected) == normalize_address_value(actual)
 
 
 def select_companies_without_ready_video(
