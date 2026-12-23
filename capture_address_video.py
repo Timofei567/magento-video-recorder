@@ -694,7 +694,7 @@ def main(argv: list[str] | None = None) -> int:
         ]
         previous.append(result)
         results_path.write_text(
-            json.dumps(previous, ensure_ascii=False, indent=2) + "\\n",
+            json.dumps(previous, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
