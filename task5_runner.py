@@ -240,7 +240,7 @@ async def run_one_company(company: dict, args) -> dict:
         agent = task4.Agent(
             task=(
                 task4.build_task_prompt(url)
-                + "\\n\\nTASK 5 CART SAFETY OVERRIDE: Before adding any product, inspect the "
+                + "\n\nTASK 5 CART SAFETY OVERRIDE: Before adding any product, inspect the "
                   "current cart. If it already contains at least one product, DO NOT add "
                   "another product and DO NOT change existing quantities; verify the existing "
                   "cart and proceed to checkout. Only add one suitable product if the cart "
