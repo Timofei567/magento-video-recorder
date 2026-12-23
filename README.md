@@ -285,3 +285,22 @@ python -m pytest -v
 Task 5's main tool is `capture_address_video.py`. The implementation is kept in this single file and reuses the existing Task 3 database/enrichment functions and Task 4 Magento browser agent without modifying them. See [TASK5.md](TASK5.md) for setup and the one-company test command.
 
 The tool requires an unpacked QWFV Chrome extension, FFmpeg, the local Flask upload service, and the private `.env` credentials. It launches headed Chromium, records only after the Magento shipping address form appears, validates the entered address and QWFV service responses, uploads the video, and saves the latest result for each company to `task5_results.json`. A representative output structure is provided in [task5_results.example.json](task5_results.example.json). It never submits an order.
+
+### Task 5 setup and one-company run
+
+1. Install the Python dependencies and Chromium as described above. Install FFmpeg and make sure `ffmpeg` is available on `PATH`.
+2. Unpack the supplied QWFV Chrome extension into a local directory. The directory must contain `manifest.json`.
+3. Copy `.env.example` to `.env`, then configure the PostgreSQL credentials, `DEEPSEEK_API_KEY`, and the local upload endpoint. Keep `.env` private.
+4. Set `QWFV_EXTENSION_DIR` in `.env` to the unpacked extension directory. The default is `./extensions/qwfv-integration-chrome-extension-1.0.0`.
+5. Start the Docker services so PostgreSQL and `POST /upload` are available, then run one eligible company:
+
+```bash
+source .venv/bin/activate
+python capture_address_video.py --limit 1
+```
+
+To target a specific company, add `--company "Exact Company Name"`. Chromium runs in headed mode with a separate persistent profile per company under `task5_chrome_profile/`; close any Chrome process using that profile before rerunning. Results are written to `task5_results.json`.
+
+Review the result before increasing the limit. The script skips companies that already have a non-empty `videos.video_url`, stops on safety or validation failures, and never submits an order.
+
+See [TASK5.md](TASK5.md) for the full execution details and troubleshooting.
