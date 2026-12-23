@@ -282,25 +282,75 @@ python -m pytest -v
 
 ## Internship Task 5 — checkout address video
 
-Task 5's main tool is `capture_address_video.py`. The implementation is kept in this single file and reuses the existing Task 3 database/enrichment functions and Task 4 Magento browser agent without modifying them. See [TASK5.md](TASK5.md) for setup and the one-company test command.
+The Task 5 main tool is `capture_address_video.py`. It selects companies that do not yet have a non-empty `videos.video_url`, fills only missing address fields using the existing Task 3 enrichment logic, and runs a Magento checkout address-entry scenario using the browser automation approach from Task 4. Task 3 and Task 4 source files are reused without modification.
 
-The tool requires an unpacked QWFV Chrome extension, FFmpeg, the local Flask upload service, and the private `.env` credentials. It launches headed Chromium, records only after the Magento shipping address form appears, validates the entered address and QWFV service responses, uploads the video, and saves the latest result for each company to `task5_results.json`. A representative output structure is provided in [task5_results.example.json](task5_results.example.json). It never submits an order.
+### What it does
 
-### Task 5 setup and one-company run
+- Selects companies without a ready source video (`videos.video_url`).
+- Fills missing `postcode`, `city`, `street` and `house_no` values from existing company data or Task 3 Impressum extraction; existing non-empty values are not overwritten.
+- Opens the Magento shop, cart and checkout.
+- Launches headed Chromium with the unpacked QWFV extension and a persistent profile per company.
+- Waits until the shipping address form is visible before starting the recording.
+- Enters and validates the address, and checks QWFV/QAddress autocomplete responses.
+- Records the browser session with the visible cursor, saves WebM and uploads it to `POST /upload`.
+- Saves per-company status, address/autocomplete outcome, local video path and upload URLs to `task5_results.json`.
 
-1. Install the Python dependencies and Chromium as described above. Install FFmpeg and make sure `ffmpeg` is available on `PATH`.
-2. Unpack the supplied QWFV Chrome extension into a local directory. The directory must contain `manifest.json`.
-3. Copy `.env.example` to `.env`, then configure the PostgreSQL credentials, `DEEPSEEK_API_KEY`, and the local upload endpoint. Keep `.env` private.
-4. Set `QWFV_EXTENSION_DIR` in `.env` to the unpacked extension directory. The default is `./extensions/qwfv-integration-chrome-extension-1.0.0`.
-5. Start the Docker services so PostgreSQL and `POST /upload` are available, then run one eligible company:
+The tool stops on non-Magento platforms, Cloudflare/CAPTCHA challenges, missing checkout forms, failed QWFV responses or address mismatches. **It never submits an order.**
+
+### Requirements and configuration
+
+- Python 3.11+ and dependencies from `requirements.txt`.
+- Docker services running, with PostgreSQL and the Flask upload endpoint available at `http://127.0.0.1:8000/upload`.
+- FFmpeg available on `PATH`.
+- The supplied QWFV Chrome extension unpacked locally; its directory must contain `manifest.json`.
+
+Copy the example environment file if you have not already done so:
 
 ```bash
+cp .env.example .env
+```
+
+Set the database credentials and `DEEPSEEK_API_KEY` in the private `.env` file. Configure the extension directory and upload endpoint:
+
+```dotenv
+QWFV_EXTENSION_DIR=./extensions/qwfv-integration-chrome-extension-1.0.0
+TASK5_UPLOAD_URL=http://127.0.0.1:8000/upload
+```
+
+Keep `.env` private; never commit real credentials.
+
+### Run
+
+Start the Docker services, activate the virtual environment, and run one company first:
+
+```bash
+docker compose up -d
 source .venv/bin/activate
 python capture_address_video.py --limit 1
 ```
 
-To target a specific company, add `--company "Exact Company Name"`. Chromium runs in headed mode with a separate persistent profile per company under `task5_chrome_profile/`; close any Chrome process using that profile before rerunning. Results are written to `task5_results.json`.
+To target a specific company:
 
-Review the result before increasing the limit. The script skips companies that already have a non-empty `videos.video_url`, stops on safety or validation failures, and never submits an order.
+```bash
+python capture_address_video.py --company "Exact Company Name" --limit 1
+```
 
-See [TASK5.md](TASK5.md) for the full execution details and troubleshooting.
+The default limit is one company. Review `task5_results.json` before increasing it. The Chrome profile is stored under `task5_chrome_profile/<company>/`; close any Chrome process using that profile before rerunning. Local recordings are stored under `task5_recordings/`. These runtime files are ignored by Git.
+
+A representative per-company result is provided in [task5_results.example.json](task5_results.example.json). It includes status, video path and URLs, entered address, address-match outcome and QWFV autocomplete request outcome.
+
+### Safety and tests
+
+- Companies are processed sequentially; keep the initial run limited to one company and review its result.
+- Existing non-empty address values are never overwritten by the Task 3 fallback.
+- Companies with a non-empty `videos.video_url` are skipped.
+- Recording starts only after the checkout shipping address form is visible.
+- QWFV may send entered address data to its configured QAddress service; confirm authorization before use.
+- The script does not place or submit orders.
+
+Run the Task 5 checks:
+
+```bash
+python -m py_compile capture_address_video.py
+python -m pytest -v tests/test_capture_address_video.py
+```
