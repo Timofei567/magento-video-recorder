@@ -238,7 +238,14 @@ async def run_one_company(company: dict, args) -> dict:
 
         task4.CURRENT_URL = url
         agent = task4.Agent(
-            task=task4.build_task_prompt(url),
+            task=(
+                task4.build_task_prompt(url)
+                + "\\n\\nTASK 5 CART SAFETY OVERRIDE: Before adding any product, inspect the "
+                  "current cart. If it already contains at least one product, DO NOT add "
+                  "another product and DO NOT change existing quantities; verify the existing "
+                  "cart and proceed to checkout. Only add one suitable product if the cart "
+                  "is completely empty. Never remove items and never submit an order."
+            ),
             llm=task4.resolve_model(SimpleNamespace(
                 llm="auto", model=args.model, api_key=None
             )),
