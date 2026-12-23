@@ -45,7 +45,7 @@ The Chrome profile is stored under `task5_chrome_profile/<company>/`; close Chro
 
 ## Safety
 
-- The runner currently accepts only `--limit 1`; do not enable batch runs until the first-company results have been reviewed.
+- Companies are processed sequentially. The default is `--limit 1`; increase the limit only after reviewing the one-company result.
 - It selects only companies without a non-empty source `video_url`.
 - Existing non-empty address values are never overwritten by the Task 3 fallback.
 - It stops on non-Magento platforms, Cloudflare/CAPTCHA challenges, missing checkout forms, failed QWFV responses or address mismatches.
