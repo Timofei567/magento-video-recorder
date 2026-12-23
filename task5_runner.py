@@ -43,6 +43,11 @@ def _normalize_address_value(value: str) -> str:
     return value
 
 
+def _address_values_match(expected: str, actual: str) -> bool:
+    """Require an exact normalized address match; never accept a substring."""
+    return _normalize_address_value(expected) == _normalize_address_value(actual)
+
+
 async def _select_country(page, country: str) -> bool:
     """Select a country using either its English/German label or ISO code."""
     locator = await _visible_locator(page, [
@@ -94,6 +99,12 @@ async def _type_slowly(page, selectors: list[str], value: str):
     if locator is None:
         raise RuntimeError(f"Checkout field not found: {selectors[0]}")
     await locator.fill("")
+    if await _current_value(locator):
+        await locator.click()
+        await locator.press("Control+A")
+        await locator.press("Backspace")
+    if await _current_value(locator):
+        raise RuntimeError(f"Could not clear checkout field before typing: {selectors[0]}")
     await locator.press_sequentially(value, delay=600)
     await page.wait_for_timeout(700)
     return locator
@@ -152,7 +163,7 @@ async def _fill_checkout_address(page, company: dict) -> dict[str, str]:
     city_loc = await _visible_locator(page, ['input[name="city"]', 'input[name*="city"]'])
     if city_loc is None:
         raise RuntimeError("Checkout city field was not found.")
-    if (await _current_value(city_loc)).casefold() != city.casefold():
+    if not _address_values_match(city, await _current_value(city_loc)):
         city_loc = await _type_slowly(
             page, ['input[name="city"]', 'input[name*="city"]'], city
         )
@@ -318,12 +329,8 @@ async def run_one_company(company: dict, args) -> dict:
         }
         mismatches = {
             key: {"expected": expected[key], "actual": filled.get(key, "")}
-            for key in expected if expected[key] and (
-                _normalize_address_value(expected[key]) !=
-                _normalize_address_value(filled.get(key, ""))
-                if key == "street" else
-                expected[key].casefold() not in filled.get(key, "").casefold()
-            )
+            for key in expected if expected[key] and not
+            _address_values_match(expected[key], filled.get(key, ""))
         }
         if mismatches:
             raise RuntimeError(
