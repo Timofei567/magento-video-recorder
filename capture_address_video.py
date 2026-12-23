@@ -596,7 +596,7 @@ async def run_one_company(company: dict, args) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Capture a Magento checkout address video for one company; never submit an order."
+        description="Capture Magento checkout address videos; never submit an order."
     )
     parser.add_argument("--company", help="exact company name; defaults to first eligible company")
     parser.add_argument("--extension-dir", required=True, help="path to extracted QWFV extension")
@@ -608,7 +608,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default=os.getenv(
         "MAGENTO_MODEL", os.getenv("DEEPSEEK_MODEL", "deepseek-flash")
     ))
-    parser.add_argument("--limit", type=int, default=1)
+    parser.add_argument("--limit", type=int, default=1, help="maximum eligible companies to process sequentially (default: 1)")
     parser.add_argument("--max-steps", type=int, default=35)
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--form-timeout", type=int, default=90)
@@ -619,59 +619,91 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     load_dotenv(args.env_file)
 
-    if args.limit != 1:
-        parser.error("Task 5 currently permits only --limit 1 until the first-company test is approved.")
-    companies = select_companies_without_ready_video(args.company, limit=1)
+    if args.limit < 1:
+        parser.error("--limit must be a positive integer.")
+    companies = select_companies_without_ready_video(args.company, limit=args.limit)
     if not companies:
-        print("[INFO] No eligible company without a processed video.")
+        print("[INFO] No eligible company without a ready video.")
         return 0
-    company = companies[0]
 
-    missing = missing_address_fields(company)
-    if missing:
-        fill_missing_address_from_raw_json(company["id"])
-        companies = select_companies_without_ready_video(args.company, limit=1)
-        company = companies[0]
-        missing = missing_address_fields(company)
-    if missing:
-        LOG.info("Task 3 Impressum extraction needed for missing fields: %s", missing)
-        process_company(company)
-        fill_missing_address_from_raw_json(company["id"])
-        companies = select_companies_without_ready_video(args.company, limit=1)
-        company = companies[0]
-        missing = missing_address_fields(company)
-    if missing:
-        LOG.error("Cannot run Task 5; address is still incomplete: %s", missing)
-        return 2
-
-    try:
-        result = asyncio.run(run_one_company(company, args))
-    except Exception as exc:
-        LOG.exception("Task 5 failed for %s", company["company_name"])
-        result = {
-            "company_name": company["company_name"],
-            "url": task4.normalize_url(str(company.get("url") or company.get("web") or "")),
-            "status": "error",
-            "error": f"{type(exc).__name__}: {exc}",
-            "order_submitted": False,
-        }
-
-    result["timestamp"] = datetime.now(timezone.utc).isoformat()
     results_path = Path(args.results_file).expanduser()
     results_path.parent.mkdir(parents=True, exist_ok=True)
-    previous = []
-    if results_path.is_file():
+    all_successful = True
+
+    for selected_company in companies:
+        company = selected_company
         try:
-            loaded = json.loads(results_path.read_text(encoding="utf-8"))
-            previous = loaded if isinstance(loaded, list) else []
-        except (OSError, json.JSONDecodeError):
-            LOG.warning("Could not read existing results file %s; starting a new list", results_path)
-    previous = [item for item in previous if item.get("company_name") != company["company_name"]]
-    previous.append(result)
-    results_path.write_text(json.dumps(previous, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+            missing = missing_address_fields(company)
+            if missing:
+                fill_missing_address_from_raw_json(company["id"])
+                refreshed = select_companies_without_ready_video(
+                    company["company_name"], limit=1
+                )
+                if refreshed:
+                    company = refreshed[0]
+                missing = missing_address_fields(company)
+
+            if missing:
+                LOG.info(
+                    "Task 3 Impressum extraction needed for missing fields: %s",
+                    missing,
+                )
+                process_company(company)
+                fill_missing_address_from_raw_json(company["id"])
+                refreshed = select_companies_without_ready_video(
+                    company["company_name"], limit=1
+                )
+                if refreshed:
+                    company = refreshed[0]
+                missing = missing_address_fields(company)
+
+            if missing:
+                raise RuntimeError(
+                    "Address remains incomplete after Impressum extraction: "
+                    + ", ".join(missing)
+                )
+
+            result = asyncio.run(run_one_company(company, args))
+        except Exception as exc:
+            all_successful = False
+            LOG.exception("Task 5 failed for %s", company["company_name"])
+            result = {
+                "company_name": company["company_name"],
+                "url": task4.normalize_url(
+                    str(company.get("url") or company.get("web") or "")
+                ),
+                "status": "error",
+                "error": f"{type(exc).__name__}: {exc}",
+                "order_submitted": False,
+            }
+
+        result["timestamp"] = datetime.now(timezone.utc).isoformat()
+        previous = []
+        if results_path.is_file():
+            try:
+                loaded = json.loads(results_path.read_text(encoding="utf-8"))
+                previous = loaded if isinstance(loaded, list) else []
+            except (OSError, json.JSONDecodeError):
+                LOG.warning(
+                    "Could not read existing results file %s; starting a new list",
+                    results_path,
+                )
+        previous = [
+            item for item in previous
+            if item.get("company_name") != company["company_name"]
+        ]
+        previous.append(result)
+        results_path.write_text(
+            json.dumps(previous, ensure_ascii=False, indent=2) + "\\n",
+            encoding="utf-8",
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+
+        if result.get("status") != "success":
+            all_successful = False
+
     print(f"[RESULTS] Saved per-company results to {results_path}")
-    return 0 if result.get("status") == "success" else 1
+    return 0 if all_successful else 1
 
 
 if __name__ == "__main__":
