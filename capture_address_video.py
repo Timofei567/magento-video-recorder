@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
@@ -28,14 +29,41 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlparse
 
-from playwright.async_api import async_playwright
+from playwright.async_api import Page, async_playwright
 
 import magento_cart_agent as task4
 from enrich_companies import load_dotenv, process_company
 
 LOG = logging.getLogger("capture_address_video")
 
-# Task 5 helpers live in this required main module; Task 3/4 modules remain untouched.
+# Task 5 implementation and helpers are kept in this single deliverable file.
+CURSOR_OVERLAY_SCRIPT = r"""
+(() => {
+  if (window.__task5CursorInstalled) return;
+  window.__task5CursorInstalled = true;
+  const cursor = document.createElement('div');
+  cursor.id = '__task5_visible_cursor';
+  Object.assign(cursor.style, {
+    position: 'fixed', left: '0', top: '0', width: '18px', height: '18px',
+    border: '2px solid #fff', borderRadius: '50%',
+    background: 'rgba(220, 38, 38, .72)', boxShadow: '0 0 0 2px #111',
+    pointerEvents: 'none', zIndex: '2147483647',
+    transform: 'translate(-50%, -50%)', display: 'none'
+  });
+  document.documentElement.appendChild(cursor);
+  window.addEventListener('mousemove', event => {
+    cursor.style.left = event.clientX + 'px';
+    cursor.style.top = event.clientY + 'px';
+    cursor.style.display = 'block';
+  }, {passive: true, capture: true});
+  window.addEventListener('mouseout', event => {
+    if (!event.relatedTarget) cursor.style.display = 'none';
+  }, {passive: true, capture: true});
+})();
+"""
+
+
+
 def normalize_address_value(value: str) -> str:
     """Normalize accents and common German street abbreviations for comparison."""
     value = unicodedata.normalize("NFKD", str(value or "").casefold())
