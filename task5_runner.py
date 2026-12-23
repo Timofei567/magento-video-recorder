@@ -25,7 +25,8 @@ from task5_capture import (
 )
 from task5_data import (
     address_values_match, fill_missing_address_from_raw_json,
-    missing_address_fields, select_companies_without_ready_video,
+    missing_address_fields, normalize_address_value,
+    select_companies_without_ready_video,
 )
 
 LOG = logging.getLogger("task5_runner")
@@ -44,7 +45,7 @@ async def _select_country(page, country: str) -> bool:
         "germany": {"germany", "deutschland", "de"},
         "deutschland": {"germany", "deutschland", "de"},
     }
-    wanted = _normalize_address_value(country)
+    wanted = normalize_address_value(country)
     candidates = aliases.get(wanted, {wanted})
     try:
         options = locator.locator("option")
@@ -52,7 +53,7 @@ async def _select_country(page, country: str) -> bool:
             option = options.nth(index)
             label = (await option.inner_text()).strip()
             value = (await option.get_attribute("value") or "").strip()
-            if any(_normalize_address_value(item) in candidates
+            if any(normalize_address_value(item) in candidates
                    for item in (label, value)):
                 await locator.select_option(value=value)
                 return True
@@ -313,7 +314,7 @@ async def run_one_company(company: dict, args) -> dict:
         mismatches = {
             key: {"expected": expected[key], "actual": filled.get(key, "")}
             for key in expected if expected[key] and not
-            _address_values_match(expected[key], filled.get(key, ""))
+            address_values_match(expected[key], filled.get(key, ""))
         }
         if mismatches:
             raise RuntimeError(
