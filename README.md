@@ -282,6 +282,6 @@ python -m pytest -v
 
 ## Internship Task 5 — checkout address video
 
-The Task 5 implementation is on the `feature/task5-address-video` branch. Its required main entry point is `capture_address_video.py`; the older `task5_runner.py` remains as a compatibility launcher. The workflow is intentionally isolated from the Task 3 enrichment worker and Task 4 browser agent. See [TASK5.md](TASK5.md) for prerequisites, safety limits, and the one-company test command.
+Task 5's main tool is `capture_address_video.py`. The implementation is kept in this single file and reuses the existing Task 3 database/enrichment functions and Task 4 Magento browser agent without modifying them. See [TASK5.md](TASK5.md) for setup and the one-company test command.
 
-The runner requires an unpacked QWFV Chrome extension, FFmpeg, the local Flask upload service, and the existing private `.env` credentials. Set `TASK5_UPLOAD_URL=http://127.0.0.1:8000/upload` if the default local endpoint is not correct. It launches headed Chromium, records only after the Magento shipping address form appears, and does not submit an order.
+The tool requires an unpacked QWFV Chrome extension, FFmpeg, the local Flask upload service, and the private `.env` credentials. It launches headed Chromium, records only after the Magento shipping address form appears, validates the entered address and QWFV service responses, uploads the video, and saves the latest result for each company to `task5_results.json`. It never submits an order.
