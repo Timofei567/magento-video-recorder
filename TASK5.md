@@ -39,7 +39,7 @@ python capture_address_video.py \
   --limit 1
 ```
 
-The default results file is `task5_results.json`. It stores one latest result per company, including status, video path and URLs, entered address, address-match outcome, and QWFV autocomplete request outcome. Override the path with `--results-file`.
+The default results file is `task5_results.json`. It stores one latest result per company, including status, video path and URLs, entered address, address-match outcome, and QWFV autocomplete request outcome. A representative sample is committed as `task5_results.example.json`. Override the output path with `--results-file`.
 
 The Chrome profile is stored under `task5_chrome_profile/<company>/`; close Chrome instances using that profile before running again. Local recordings are stored under `task5_recordings/`.
 
