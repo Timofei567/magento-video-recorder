@@ -11,7 +11,6 @@ import json
 import logging
 import os
 import re
-import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlparse
@@ -25,27 +24,11 @@ from task5_capture import (
     upload_video,
 )
 from task5_data import (
-    fill_missing_address_from_raw_json, missing_address_fields,
-    select_companies_without_ready_video,
+    address_values_match, fill_missing_address_from_raw_json,
+    missing_address_fields, select_companies_without_ready_video,
 )
 
 LOG = logging.getLogger("task5_runner")
-
-
-def _normalize_address_value(value: str) -> str:
-    """Normalize accents and common German street abbreviations for comparison."""
-    value = unicodedata.normalize("NFKD", str(value or "").casefold())
-    value = "".join(char for char in value if not unicodedata.combining(char))
-    value = value.replace("ß", "ss")
-    value = re.sub(r"[^a-z0-9]+", "", value)
-    if value.endswith("str"):
-        value = value[:-3] + "strasse"
-    return value
-
-
-def _address_values_match(expected: str, actual: str) -> bool:
-    """Require an exact normalized address match; never accept a substring."""
-    return _normalize_address_value(expected) == _normalize_address_value(actual)
 
 
 async def _select_country(page, country: str) -> bool:
@@ -163,7 +146,7 @@ async def _fill_checkout_address(page, company: dict) -> dict[str, str]:
     city_loc = await _visible_locator(page, ['input[name="city"]', 'input[name*="city"]'])
     if city_loc is None:
         raise RuntimeError("Checkout city field was not found.")
-    if not _address_values_match(city, await _current_value(city_loc)):
+    if not address_values_match(city, await _current_value(city_loc)):
         city_loc = await _type_slowly(
             page, ['input[name="city"]', 'input[name*="city"]'], city
         )
