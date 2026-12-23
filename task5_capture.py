@@ -147,7 +147,7 @@ class CDPScreencastRecorder:
 
 def upload_video(upload_url: str, company_name: str, video_path: Path,
                  timeout: int = 300) -> dict[str, Any]:
-    """Upload to the existing Flask /upload endpoint and require a processed URL."""
+    """Upload to Flask /upload and require the source video_url from the task spec."""
     if not upload_url:
         raise ValueError("TASK5_UPLOAD_URL is not configured.")
     if not video_path.is_file() or video_path.stat().st_size == 0:
@@ -163,6 +163,6 @@ def upload_video(upload_url: str, company_name: str, video_path: Path,
     payload = response.json()
     if payload.get("company_name") != company_name:
         raise RuntimeError("Upload service returned a different company name.")
-    if not payload.get("processed_video_url"):
-        raise RuntimeError("Upload succeeded but processed_video_url is empty.")
+    if not payload.get("video_url"):
+        raise RuntimeError("Upload succeeded but video_url is empty.")
     return payload
