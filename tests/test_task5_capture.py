@@ -40,7 +40,6 @@ def test_upload_requires_video_url(tmp_path, monkeypatch):
             return {
                 "company_name": "Example GmbH",
                 "video_url": "http://localhost/media/source.webm",
-                "processed_video_url": "http://localhost/media/processed.webm",
             }
 
     def fake_post(url, **kwargs):
