@@ -23,8 +23,8 @@ jobs:
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install pytest psycopg2-binary requests beautifulsoup4 lxml playwright
-      - name: Compile Task 5 modules
-        run: python -m py_compile task5_data.py task5_capture.py task5_runner.py task5_discover_magento.py
-      - name: Run Task 5 unit tests
-        run: python -m pytest -v tests/test_task5_data.py tests/test_task5_capture.py
+          python -m pip install pytest psycopg2-binary requests playwright browser-use==1.0.6
+      - name: Compile Task 5 entry point
+        run: python -m py_compile capture_address_video.py
+      - name: Run Task 5 tests
+        run: python -m pytest -v tests/test_capture_address_video.py
