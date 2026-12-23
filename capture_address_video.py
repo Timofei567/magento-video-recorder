@@ -599,7 +599,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Capture Magento checkout address videos; never submit an order."
     )
     parser.add_argument("--company", help="exact company name; defaults to first eligible company")
-    parser.add_argument("--extension-dir", required=True, help="path to extracted QWFV extension")
+    parser.add_argument("--extension-dir", default=os.getenv("QWFV_EXTENSION_DIR"), help="path to extracted QWFV extension (or set QWFV_EXTENSION_DIR)")
     parser.add_argument("--profile-dir", default="task5_chrome_profile")
     parser.add_argument("--recording-dir", default="task5_recordings")
     parser.add_argument("--upload-url", default=os.getenv(
