@@ -5,6 +5,19 @@ starts recording only after the checkout address form is visible.
 """
 from __future__ import annotations
 
+import base64
+import shutil
+import subprocess
+import tempfile
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+import requests
+from psycopg2.extras import RealDictCursor
+
+from enrich_companies import db_connection
+
 import argparse
 import asyncio
 import json
@@ -19,17 +32,217 @@ from playwright.async_api import async_playwright
 
 import magento_cart_agent as task4
 from enrich_companies import load_dotenv, process_company
-from task5_capture import (
-    CDPScreencastRecorder, CURSOR_OVERLAY_SCRIPT, address_form_visible,
-    upload_video,
-)
-from task5_data import (
-    address_values_match, fill_missing_address_from_raw_json,
-    missing_address_fields, normalize_address_value,
-    select_companies_without_ready_video,
-)
 
-LOG = logging.getLogger("task5_runner")
+LOG = logging.getLogger("capture_address_video")
+
+# Task 5 helpers live in this required main module; Task 3/4 modules remain untouched.
+def normalize_address_value(value: str) -> str:
+    """Normalize accents and common German street abbreviations for comparison."""
+    value = unicodedata.normalize("NFKD", str(value or "").casefold())
+    value = "".join(char for char in value if not unicodedata.combining(char))
+    value = value.replace("ß", "ss")
+    value = re.sub(r"[^a-z0-9]+", "", value)
+    if value.endswith("str"):
+        value = value[:-3] + "strasse"
+    return value
+
+
+def address_values_match(expected: str, actual: str) -> bool:
+    """Require an exact normalized address match; never accept a substring."""
+    return normalize_address_value(expected) == normalize_address_value(actual)
+
+
+
+def select_companies_without_ready_video(
+    company_name: str | None = None,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """Select companies with no non-empty source video_url."""
+    if limit is not None and limit < 1:
+        raise ValueError("limit must be a positive integer")
+
+    clauses = ["""NOT EXISTS (
+        SELECT 1 FROM videos v
+        WHERE v.company_name = c.company_name
+          AND NULLIF(BTRIM(v.video_url), '') IS NOT NULL
+    )"""]
+    params: list[Any] = []
+    if company_name:
+        clauses.append("c.company_name = %s")
+        params.append(company_name)
+
+    sql = """
+        SELECT c.id, c.company_name, c.url, c.web, c.language, c.country,
+               c.postcode, c.city, c.street, c.house_no, c.status,
+               c.impressum_url, c.raw_json
+        FROM companies c
+        WHERE """ + " AND ".join(clauses) + " ORDER BY c.id"
+    if limit is not None:
+        sql += " LIMIT %s"
+        params.append(limit)
+
+    with db_connection() as connection:
+        with connection.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute(sql, params)
+            return [dict(row) for row in cursor.fetchall()]
+
+
+
+def missing_address_fields(company: dict[str, Any]) -> list[str]:
+    """Return address fields absent from the imported company row."""
+    return [
+        field for field in ("postcode", "city", "street", "house_no")
+        if not str(company.get(field) or "").strip()
+    ]
+
+
+
+def fill_missing_address_from_raw_json(company_id: int) -> dict[str, str | None]:
+    """Fill blank address columns from raw_json without overwriting existing values."""
+    with db_connection() as connection:
+        with connection.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute(
+                """UPDATE companies
+                   SET postcode = COALESCE(NULLIF(BTRIM(postcode), ''),
+                       NULLIF(BTRIM(raw_json #>> '{postal_address,postcode}'), '')),
+                       city = COALESCE(NULLIF(BTRIM(city), ''),
+                       NULLIF(BTRIM(raw_json #>> '{postal_address,city}'), '')),
+                       street = COALESCE(NULLIF(BTRIM(street), ''),
+                       NULLIF(BTRIM(raw_json #>> '{postal_address,street}'), '')),
+                       house_no = COALESCE(NULLIF(BTRIM(house_no), ''),
+                       NULLIF(BTRIM(raw_json #>> '{postal_address,house_no}'), '')),
+                       updated_at = NOW()
+                   WHERE id = %s
+                   RETURNING postcode, city, street, house_no""",
+                (company_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                raise LookupError(f"Company id {company_id} was not found")
+            return dict(row)
+
+
+
+async def address_form_visible(page: Page) -> bool:
+    """Conservative checkout-form check; requires several address-related fields."""
+    try:
+        return bool(await page.evaluate("""() => {
+          const visible = el => {
+            const r = el.getBoundingClientRect();
+            const s = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 &&
+              s.visibility !== 'hidden' && s.display !== 'none';
+          };
+          const fields = [...document.querySelectorAll('input,select,textarea')]
+            .filter(visible)
+            .map(el => [
+              el.name, el.id, el.autocomplete, el.getAttribute('aria-label'),
+              el.getAttribute('placeholder'), el.labels ? [...el.labels].map(x => x.innerText).join(' ') : ''
+            ].join(' ').toLowerCase()).join(' ');
+          const hasStreet = /street|address/.test(fields);
+          const hasPostcode = /postcode|postal|zip/.test(fields);
+          const hasCity = /city|town/.test(fields);
+          const hasCountry = /country/.test(fields);
+          return hasStreet && hasPostcode && hasCity && hasCountry;
+        }"""))
+    except Exception:
+        return False
+
+
+
+class CDPScreencastRecorder:
+    """Capture screencast frames from an already-open page, then encode WebM."""
+
+    def __init__(self, page: Page, output_dir: Path, fps: int = 10):
+        self.page = page
+        self.output_dir = output_dir
+        self.fps = fps
+        self._session: Any = None
+        self._frame_count = 0
+        self._started_at: float | None = None
+        self._error: Exception | None = None
+
+    async def start(self) -> None:
+        if shutil.which("ffmpeg") is None:
+            raise RuntimeError("FFmpeg is required for Task 5 video encoding.")
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        self._session = await self.page.context.new_cdp_session(self.page)
+        self._session.on("Page.screencastFrame", self._on_frame)
+        await self._session.send("Page.startScreencast", {
+            "format": "jpeg", "quality": 82,
+            "maxWidth": 1440, "maxHeight": 1000, "everyNthFrame": 1,
+        })
+        self._started_at = time.monotonic()
+
+    def _on_frame(self, event: dict[str, Any]) -> None:
+        try:
+            self._frame_count += 1
+            payload = base64.b64decode(event["data"])
+            frame_path = self.output_dir / f"frame-{self._frame_count:08d}.jpg"
+            frame_path.write_bytes(payload)
+            session_id = event.get("sessionId")
+            if session_id is not None and self._session is not None:
+                import asyncio
+                asyncio.create_task(self._session.send(
+                    "Page.screencastFrameAck", {"sessionId": session_id}
+                ))
+        except Exception as exc:  # surfaced by stop()
+            self._error = exc
+            LOG.exception("Could not save a screencast frame")
+
+    async def stop(self, output_path: Path) -> Path:
+        if self._session is None:
+            raise RuntimeError("Screencast was not started.")
+        try:
+            await self._session.send("Page.stopScreencast")
+            await self.page.wait_for_timeout(350)
+        finally:
+            await self._session.detach()
+            self._session = None
+        if self._error:
+            raise RuntimeError(f"Screencast frame capture failed: {self._error}") from self._error
+        if self._frame_count < 2:
+            raise RuntimeError("The address-form recording is too short (fewer than 2 frames).")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        command = [
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            "-framerate", str(self.fps),
+            "-i", str(self.output_dir / "frame-%08d.jpg"),
+            "-an", "-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p",
+            "-deadline", "good", "-cpu-used", "4", str(output_path),
+        ]
+        completed = subprocess.run(command, capture_output=True, text=True)
+        if completed.returncode:
+            raise RuntimeError(f"FFmpeg encoding failed: {completed.stderr[-2000:]}")
+        if not output_path.is_file() or output_path.stat().st_size == 0:
+            raise RuntimeError("FFmpeg did not create a non-empty WebM file.")
+        return output_path
+
+
+
+def upload_video(upload_url: str, company_name: str, video_path: Path,
+                 timeout: int = 300) -> dict[str, Any]:
+    """Upload to Flask /upload and require the source video_url from the task spec."""
+    if not upload_url:
+        raise ValueError("TASK5_UPLOAD_URL is not configured.")
+    if not video_path.is_file() or video_path.stat().st_size == 0:
+        raise FileNotFoundError(f"Video file is missing or empty: {video_path}")
+    with video_path.open("rb") as handle:
+        response = requests.post(
+            upload_url,
+            data={"company_name": company_name},
+            files={"file": (video_path.name, handle, "video/webm")},
+            timeout=timeout,
+        )
+    response.raise_for_status()
+    payload = response.json()
+    if payload.get("company_name") != company_name:
+        raise RuntimeError("Upload service returned a different company name.")
+    if not payload.get("video_url"):
+        raise RuntimeError("Upload succeeded but video_url is empty.")
+    return payload
+
+
 
 
 async def _select_country(page, country: str) -> bool:
@@ -317,18 +530,26 @@ async def run_one_company(company: dict, args) -> dict:
             address_values_match(expected[key], filled.get(key, ""))
         }
         if mismatches:
+            result["address_match"] = False
+            result["address_mismatches"] = mismatches
             raise RuntimeError(
                 "Address fields did not match the database values; video kept locally "
                 f"but not uploaded. Differences: {json.dumps(mismatches, ensure_ascii=False)}"
             )
 
         payload = await asyncio.to_thread(
-            task5_upload, args.upload_url, company["company_name"], recorded_path
+            upload_video, args.upload_url, company["company_name"], recorded_path
         )
         result.update({
             "status": "success",
             "filled_address": filled,
             "qaddress_responses": qaddress_responses,
+            "autocomplete": {
+                "service": "QWFV/QAddress",
+                "requests": len(qaddress_responses),
+                "all_successful": bool(qaddress_responses) and all(200 <= item["status"] < 300 for item in qaddress_responses),
+            },
+            "address_match": True,
             "upload": payload,
             "video_path": str(recorded_path),
             "order_submitted": False,
@@ -351,7 +572,7 @@ def task5_upload(upload_url: str, company_name: str, video_path: Path):
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run Internship Task 5 for one Magento company; never submit an order."
+        description="Capture a Magento checkout address video for one company; never submit an order."
     )
     parser.add_argument("--company", help="exact company name; defaults to first eligible company")
     parser.add_argument("--extension-dir", required=True, help="path to extracted QWFV extension")
@@ -369,6 +590,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--form-timeout", type=int, default=90)
     parser.add_argument("--fps", type=int, default=10)
     parser.add_argument("--env-file", default=".env")
+    parser.add_argument("--results-file", default="task5_results.json", help="JSON file for per-company outcomes")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     load_dotenv(args.env_file)
@@ -398,8 +620,33 @@ def main(argv: list[str] | None = None) -> int:
         LOG.error("Cannot run Task 5; address is still incomplete: %s", missing)
         return 2
 
-    result = asyncio.run(run_one_company(company, args))
+    try:
+        result = asyncio.run(run_one_company(company, args))
+    except Exception as exc:
+        LOG.exception("Task 5 failed for %s", company["company_name"])
+        result = {
+            "company_name": company["company_name"],
+            "url": task4.normalize_url(str(company.get("url") or company.get("web") or "")),
+            "status": "error",
+            "error": f"{type(exc).__name__}: {exc}",
+            "order_submitted": False,
+        }
+
+    result["timestamp"] = datetime.now(timezone.utc).isoformat()
+    results_path = Path(args.results_file).expanduser()
+    results_path.parent.mkdir(parents=True, exist_ok=True)
+    previous = []
+    if results_path.is_file():
+        try:
+            loaded = json.loads(results_path.read_text(encoding="utf-8"))
+            previous = loaded if isinstance(loaded, list) else []
+        except (OSError, json.JSONDecodeError):
+            LOG.warning("Could not read existing results file %s; starting a new list", results_path)
+    previous = [item for item in previous if item.get("company_name") != company["company_name"]]
+    previous.append(result)
+    results_path.write_text(json.dumps(previous, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(f"[RESULTS] Saved per-company results to {results_path}")
     return 0 if result.get("status") == "success" else 1
 
 
