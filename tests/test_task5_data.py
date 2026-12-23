@@ -1,5 +1,5 @@
 """Unit tests for Task 5 address helper logic."""
-from task5_data import missing_address_fields
+from task5_data import address_values_match, missing_address_fields
 
 
 def test_missing_address_fields_returns_only_blank_values():
@@ -66,3 +66,20 @@ def test_company_selection_uses_uploaded_video_url_not_processed_url(monkeypatch
     assert "v.video_url" in captured["sql"]
     assert "v.processed_video_url" not in captured["sql"]
     assert captured["params"] == [1]
+
+
+
+def test_address_match_rejects_duplicated_city_substring():
+    assert address_values_match("Grünhain-Beierfeld", "Grünhain-Beierfeld")
+    assert not address_values_match(
+        "Grünhain-Beierfeld",
+        "Grünhain-Beierfeldrünhain-Beierfeld",
+    )
+
+
+def test_address_match_normalizes_accents_and_case():
+    assert address_values_match("Grünhain-Beierfeld", "grunhain-beierfeld")
+
+
+def test_address_match_accepts_german_street_abbreviation():
+    assert address_values_match("Bahnhofstraße", "Bahnhofstr.")
