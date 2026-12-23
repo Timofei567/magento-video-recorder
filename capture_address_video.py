@@ -599,15 +599,11 @@ def main(argv: list[str] | None = None) -> int:
         description="Capture Magento checkout address videos; never submit an order."
     )
     parser.add_argument("--company", help="exact company name; defaults to first eligible company")
-    parser.add_argument("--extension-dir", default=os.getenv("QWFV_EXTENSION_DIR"), help="path to extracted QWFV extension (or set QWFV_EXTENSION_DIR)")
+    parser.add_argument("--extension-dir", help="path to extracted QWFV extension (or set QWFV_EXTENSION_DIR in .env)")
     parser.add_argument("--profile-dir", default="task5_chrome_profile")
     parser.add_argument("--recording-dir", default="task5_recordings")
-    parser.add_argument("--upload-url", default=os.getenv(
-        "TASK5_UPLOAD_URL", "http://127.0.0.1:8000/upload"
-    ))
-    parser.add_argument("--model", default=os.getenv(
-        "MAGENTO_MODEL", os.getenv("DEEPSEEK_MODEL", "deepseek-flash")
-    ))
+    parser.add_argument("--upload-url")
+    parser.add_argument("--model")
     parser.add_argument("--limit", type=int, default=1, help="maximum eligible companies to process sequentially (default: 1)")
     parser.add_argument("--max-steps", type=int, default=35)
     parser.add_argument("--timeout", type=int, default=300)
@@ -618,6 +614,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     load_dotenv(args.env_file)
+    args.extension_dir = args.extension_dir or os.getenv("QWFV_EXTENSION_DIR")
+    args.upload_url = args.upload_url or os.getenv(
+        "TASK5_UPLOAD_URL", "http://127.0.0.1:8000/upload"
+    )
+    args.model = args.model or os.getenv(
+        "MAGENTO_MODEL", os.getenv("DEEPSEEK_MODEL", "deepseek-flash")
+    )
 
     if not args.extension_dir:
         parser.error("Set QWFV_EXTENSION_DIR in .env or pass --extension-dir.")
