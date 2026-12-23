@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlparse
@@ -29,6 +30,47 @@ from task5_data import (
 )
 
 LOG = logging.getLogger("task5_runner")
+
+
+def _normalize_address_value(value: str) -> str:
+    """Normalize accents and common German street abbreviations for comparison."""
+    value = unicodedata.normalize("NFKD", str(value or "").casefold())
+    value = "".join(char for char in value if not unicodedata.combining(char))
+    value = value.replace("ß", "ss")
+    value = re.sub(r"[^a-z0-9]+", "", value)
+    if value.endswith("str"):
+        value = value[:-3] + "strasse"
+    return value
+
+
+async def _select_country(page, country: str) -> bool:
+    """Select a country using either its English/German label or ISO code."""
+    locator = await _visible_locator(page, [
+        'select[name="country_id"]',
+        'select[name*="country"]',
+    ])
+    if locator is None:
+        return False
+
+    aliases = {
+        "germany": {"germany", "deutschland", "de"},
+        "deutschland": {"germany", "deutschland", "de"},
+    }
+    wanted = _normalize_address_value(country)
+    candidates = aliases.get(wanted, {wanted})
+    try:
+        options = locator.locator("option")
+        for index in range(await options.count()):
+            option = options.nth(index)
+            label = (await option.inner_text()).strip()
+            value = (await option.get_attribute("value") or "").strip()
+            if any(_normalize_address_value(item) in candidates
+                   for item in (label, value)):
+                await locator.select_option(value=value)
+                return True
+    except Exception as exc:
+        LOG.warning("Country selection failed for %r: %s", country, exc)
+    return False
 
 
 def _safe_name(value: str) -> str:
@@ -94,19 +136,8 @@ async def _current_value(locator) -> str:
 async def _fill_checkout_address(page, company: dict) -> dict[str, str]:
     """Type address fields slowly to trigger QWFV; never click Place Order."""
     country = str(company.get("country") or "").strip()
-    if country:
-        country_select = await _visible_locator(page, [
-            'select[name="country_id"]',
-            'select[name*="country"]',
-        ])
-        if country_select is not None:
-            try:
-                await country_select.select_option(label=country)
-            except Exception:
-                try:
-                    await country_select.select_option(value=country)
-                except Exception:
-                    LOG.warning("Could not select country option %r", country)
+    if country and not await _select_country(page, country):
+        LOG.warning("Could not select country option %r", country)
 
     postcode = str(company.get("postcode") or "").strip()
     city = str(company.get("city") or "").strip()
@@ -276,8 +307,12 @@ async def run_one_company(company: dict, args) -> dict:
         }
         mismatches = {
             key: {"expected": expected[key], "actual": filled.get(key, "")}
-            for key in expected if expected[key] and
-            expected[key].casefold() not in filled.get(key, "").casefold()
+            for key in expected if expected[key] and (
+                _normalize_address_value(expected[key]) !=
+                _normalize_address_value(filled.get(key, ""))
+                if key == "street" else
+                expected[key].casefold() not in filled.get(key, "").casefold()
+            )
         }
         if mismatches:
             raise RuntimeError(
