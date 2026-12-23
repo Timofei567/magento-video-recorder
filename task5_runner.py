@@ -203,7 +203,11 @@ async def run_one_company(company: dict, args) -> dict:
     if not (extension_dir / "manifest.json").is_file():
         raise FileNotFoundError(f"QWFV extension manifest.json not found in {extension_dir}")
 
-    profile_dir = Path(args.profile_dir).expanduser().resolve()
+    # Keep each company in its own persistent Chrome profile so one shop's cart/cookies
+    # can never leak into another company's checkout session.
+    profile_dir = (
+        Path(args.profile_dir).expanduser() / _safe_name(company["company_name"])
+    ).resolve()
     profile_dir.mkdir(parents=True, exist_ok=True)
     port = task4.get_free_port()
     cdp_url = f"http://127.0.0.1:{port}"
