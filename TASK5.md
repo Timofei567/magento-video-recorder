@@ -27,6 +27,7 @@ Optional upload URL in `.env`:
 
 ```dotenv
 TASK5_UPLOAD_URL=http://127.0.0.1:8000/upload
+QWFV_EXTENSION_DIR=./extensions/qwfv-integration-chrome-extension-1.0.0
 ```
 
 ## Run one company
