@@ -24,3 +24,7 @@ CREATE TABLE IF NOT EXISTS companies (
 );
 
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS url TEXT;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS link_token TEXT;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS video_opened INTEGER NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX IF NOT EXISTS companies_link_token_unique
+    ON companies (link_token) WHERE link_token IS NOT NULL;
