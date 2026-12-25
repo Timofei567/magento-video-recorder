@@ -13,6 +13,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
       UPLOAD_DIR: /app/uploads
+      VIDEO_LINK_SECRET: ${VIDEO_LINK_SECRET:-}
       FFMPEG_PATH: ${FFMPEG_PATH:-ffmpeg}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
