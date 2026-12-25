@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import mimetypes
+import math
 import os
 import time
 import uuid
@@ -84,6 +85,18 @@ def initialize_database(max_attempts=60, retry_delay=2):
                         ALTER TABLE companies
                         ADD COLUMN IF NOT EXISTS url TEXT;
                     """)
+                    cursor.execute("""
+                        ALTER TABLE companies
+                        ADD COLUMN IF NOT EXISTS link_token TEXT;
+                    """)
+                    cursor.execute("""
+                        ALTER TABLE companies
+                        ADD COLUMN IF NOT EXISTS video_opened INTEGER NOT NULL DEFAULT 0;
+                    """)
+                    cursor.execute("""
+                        CREATE UNIQUE INDEX IF NOT EXISTS companies_link_token_unique
+                        ON companies (link_token) WHERE link_token IS NOT NULL;
+                    """)
             print("[INFO] PostgreSQL is ready; schema initialized.")
             return
         except psycopg2.OperationalError as exc:
@@ -156,6 +169,135 @@ def create_app():
                 "videos": "GET /videos",
             },
         )
+
+
+    @app.get("/watch")
+    def watch_video():
+        token = (request.args.get("id") or "").strip()
+        if not token:
+            return "Missing video link token.", 400
+        if not os.environ.get("VIDEO_LINK_SECRET"):
+            app.logger.error("VIDEO_LINK_SECRET is not configured.")
+            return "Video links are temporarily unavailable.", 503
+        with database_connection() as connection:
+            with connection.cursor(cursor_factory=RealDictCursor) as cursor:
+                cursor.execute("""
+                    SELECT c.company_name, v.video_url
+                    FROM companies c
+                    JOIN videos v ON v.company_name = c.company_name
+                    WHERE c.link_token = %s
+                      AND NULLIF(BTRIM(v.video_url), '') IS NOT NULL
+                    LIMIT 1;
+                """, (token,))
+                record = cursor.fetchone()
+        if record is None:
+            return "Link invalid or unknown.", 404
+        mime_type = mimetypes.guess_type(record["video_url"].split("?", 1)[0])[0]
+        if mime_type not in {"video/webm", "video/mp4", "video/quicktime", "video/x-m4v"}:
+            mime_type = "application/octet-stream"
+        return render_template_string("""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ company_name }} — video</title>
+  <style>
+    body { font-family: sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
+    video { display: block; width: 100%; height: auto; background: #111; }
+    #endscreen { margin-top: 1rem; padding: 2rem; background: #f2f2f2; text-align: center; }
+  </style>
+</head>
+<body>
+  <h1>{{ company_name }}</h1>
+  <video id="player" controls playsinline preload="metadata">
+    <source src="{{ video_url }}" type="{{ mime_type }}">
+    Your browser does not support HTML5 video.
+  </video>
+  <div id="endscreen" hidden>
+    <a href="https://demo.magento.qaddress.com" target="_blank" rel="noopener">Try our Demo Shop</a>
+  </div>
+  <script>
+    (() => {
+      const token = {{ token|tojson }};
+      const player = document.getElementById("player");
+      let watched = 0;
+      let startedAt = null;
+      let lastReported = 0;
+      function stopClock() {
+        if (startedAt !== null) {
+          watched += Math.max(0, (Date.now() - startedAt) / 1000);
+          startedAt = null;
+        }
+      }
+      function startClock() {
+        if (startedAt === null && !player.paused && !player.ended) startedAt = Date.now();
+      }
+      function report() {
+        stopClock();
+        const seconds = Math.round(watched * 10) / 10;
+        if (seconds <= 0 || seconds <= lastReported) return;
+        lastReported = seconds;
+        const payload = JSON.stringify({ token, seconds });
+        const blob = new Blob([payload], { type: "application/json" });
+        if (!navigator.sendBeacon("/watch_progress", blob)) {
+          fetch("/watch_progress", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: payload,
+            keepalive: true
+          }).catch(() => {});
+        }
+      }
+      player.addEventListener("play", startClock);
+      player.addEventListener("playing", startClock);
+      ["pause", "seeking", "waiting"].forEach(name => player.addEventListener(name, stopClock));
+      player.addEventListener("seeked", startClock);
+      player.addEventListener("ended", () => {
+        report();
+        document.getElementById("endscreen").hidden = false;
+      });
+      window.addEventListener("pagehide", report);
+    })();
+  </script>
+</body>
+</html>""",
+            company_name=record["company_name"],
+            video_url=record["video_url"],
+            mime_type=mime_type,
+            token=token,
+        )
+
+    @app.post("/watch_progress")
+    def watch_progress():
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify(error="A JSON body is required."), 400
+        token = payload.get("token")
+        if not isinstance(token, str) or not token.strip():
+            return jsonify(error="token is required."), 400
+        try:
+            seconds = float(payload.get("seconds"))
+        except (TypeError, ValueError):
+            return jsonify(error="seconds must be a finite non-negative number."), 400
+        if not math.isfinite(seconds) or seconds < 0:
+            return jsonify(error="seconds must be a finite non-negative number."), 400
+        seconds = min(seconds, 24 * 60 * 60)
+        with database_connection() as connection:
+            with connection.cursor() as cursor:
+                if seconds <= 5:
+                    cursor.execute("SELECT 1 FROM companies WHERE link_token = %s LIMIT 1;", (token.strip(),))
+                    exists = cursor.fetchone() is not None
+                else:
+                    cursor.execute("""
+                        UPDATE companies
+                        SET video_opened = GREATEST(video_opened, %s), updated_at = NOW()
+                        WHERE link_token = %s
+                        RETURNING id;
+                    """, (int(seconds), token.strip()))
+                    exists = cursor.fetchone() is not None
+        if not exists:
+            return jsonify(error="Link invalid or unknown."), 404
+        return jsonify(status="ok", counted=seconds > 5), 200
 
     @app.post("/upload")
     def upload_video():
