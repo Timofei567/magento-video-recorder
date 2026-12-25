@@ -239,7 +239,7 @@ def create_app():
         lastReported = seconds;
         const payload = JSON.stringify({ token, seconds });
         const blob = new Blob([payload], { type: "application/json" });
-        if (!navigator.sendBeacon("/watch_progress", blob)) {
+        if (!navigator.sendBeacon || !navigator.sendBeacon("/watch_progress", blob)) {
           fetch("/watch_progress", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
