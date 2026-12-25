@@ -293,7 +293,7 @@ def create_app():
                         SET video_opened = GREATEST(video_opened, %s), updated_at = NOW()
                         WHERE link_token = %s
                         RETURNING id;
-                    """, (int(seconds), token.strip()))
+                    """, (int(math.ceil(seconds)), token.strip()))
                     exists = cursor.fetchone() is not None
         if not exists:
             return jsonify(error="Link invalid or unknown."), 404
