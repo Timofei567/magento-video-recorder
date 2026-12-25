@@ -354,3 +354,54 @@ Run the Task 5 checks:
 python -m py_compile capture_address_video.py
 python -m pytest -v tests/test_capture_address_video.py
 ```
+
+
+## Internship Task 6 — shareable HTML5 video player
+
+Task 6 adds opaque, shareable video links to the existing Flask service. The real sequential \`companies.id\` is never placed in the URL. Each token is an HMAC-SHA256 digest generated with the private \`VIDEO_LINK_SECRET\`.
+
+### Configuration
+
+Add a long, random \`VIDEO_LINK_SECRET\` to the private \`.env\` file. Do not commit the real value. The \`.env.example\` value is only a placeholder. Set \`VIDEO_BASE_URL\` to the externally reachable base URL used when printing links (for example \`http://localhost:8000\` for local testing).
+
+\`\`\`bash
+# Example: generate a secret locally, then paste it into .env.
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+docker compose up -d --build
+\`\`\`
+
+The web container receives \`VIDEO_LINK_SECRET\` from \`.env\`. Existing databases are migrated automatically on service startup; \`schema.sql\` also contains the idempotent \`link_token\` and \`video_opened\` changes.
+
+### Generate shareable links
+
+After companies have uploaded videos, generate links for companies that do not have a token yet:
+
+\`\`\`bash
+source .venv/bin/activate
+python make_video_links.py
+\`\`\`
+
+Useful options:
+
+\`\`\`bash
+python make_video_links.py --company "Exact Company Name"
+python make_video_links.py --base-url https://videos.example.com
+python make_video_links.py --force
+\`\`\`
+
+The script joins \`companies\` to \`videos\`, skips empty video URLs, stores each token and prints \`/watch?id=<token>\`. It is idempotent unless \`--force\` is supplied. If \`VIDEO_LINK_SECRET\` changes, regenerate all links with \`--force\`.
+
+### Player and view tracking
+
+Open a printed link in a browser. \`GET /watch?id=<token>\` renders the company's native HTML5 \`<video controls>\` player using \`videos.video_url\`. Missing tokens return HTTP 400; unknown tokens return a generic HTTP 404. The page does not expose the internal company id.
+
+The player measures actual playback time only: paused, seeking and buffering periods are excluded. It reports on playback completion and when the page is hidden/closed, using \`navigator.sendBeacon\` with a keepalive fetch fallback. \`POST /watch_progress\` ignores views of 5 seconds or less, validates and caps unreasonable durations, and stores the longest observed duration in \`companies.video_opened\` using SQL \`GREATEST\`. The duration is stored as integer seconds.
+
+When playback ends, the page displays **Try our Demo Shop**, linking to https://demo.magento.qaddress.com in a new tab. No third-party player or JavaScript framework is used.
+
+### Task 6 tests
+
+\`\`\`bash
+python -m py_compile make_video_links.py web_service.py
+python -m pytest -v tests/test_task6_video_links.py
+\`\`\`
