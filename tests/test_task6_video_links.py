@@ -39,7 +39,7 @@ def test_player_tracks_actual_playback_and_end_screen():
     from pathlib import Path
     service = (Path(__file__).resolve().parents[1] / "web_service.py").read_text(encoding="utf-8")
     assert 'player.addEventListener("playing", startClock)' in service
-    assert 'player.addEventListener("seeking", stopClock)' in service
+    assert '["pause", "seeking", "waiting"]' in service
     assert 'window.addEventListener("pagehide", report)' in service
     assert "navigator.sendBeacon" in service
     assert "Try our Demo Shop" in service
